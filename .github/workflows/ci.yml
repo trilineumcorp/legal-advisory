@@ -315,7 +315,7 @@ jobs:
         if: matrix.language == 'go'
         with:
           working-directory: backend
-      - uses: github/codeql-action/analyze@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d # v3.39.4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
 
   # One stable check to require in branch protection. Skipped jobs (parts
   # that did not change) count as passed; failures and cancellations do not.
