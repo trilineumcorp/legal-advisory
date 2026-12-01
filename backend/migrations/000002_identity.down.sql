@@ -1,0 +1,15 @@
+BEGIN;
+DROP TABLE IF EXISTS user_settings;
+DROP TABLE IF EXISTS client_profiles;
+DROP TABLE IF EXISTS admin_users;
+DROP FUNCTION IF EXISTS check_user_account_type();
+DROP TABLE IF EXISTS refresh_tokens;
+DROP TABLE IF EXISTS user_roles;
+DROP FUNCTION IF EXISTS check_user_role_matches_account();
+DROP TABLE IF EXISTS role_permissions;
+DROP TABLE IF EXISTS permissions;
+DROP TABLE IF EXISTS roles;
+DROP TABLE IF EXISTS users;
+DROP FUNCTION IF EXISTS attach_append_only_trigger(regclass);
+DROP FUNCTION IF EXISTS attach_updated_at_trigger(regclass);
+COMMIT;

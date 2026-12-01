@@ -1,0 +1,43 @@
+# ---- Secrets and local environment ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+google-services.json
+GoogleService-Info.plist
+key.properties
+
+# ---- OS / editors ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# ---- Backend (Go) ----
+backend/bin/
+backend/coverage.*
+*.test
+*.out
+
+# ---- Infrastructure ----
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# ---- Logs ----
+*.log
+
+# frontend/ (Flutter) and admin/ (Next.js) have their own .gitignore files.
+
+# ---- Production deployment (docker-compose.prod.yml) ----
+deploy/secrets/
+deploy/production.env

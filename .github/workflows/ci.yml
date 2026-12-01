@@ -1,0 +1,337 @@
+name: CI
+
+# Every check that must pass before code reaches Railway (docs/CI_CD.md).
+#
+# - Pull requests and feature branches run the jobs for the parts that changed.
+# - Pushes to the deployment branches (develop, main) run everything. Railway's
+#   "Wait for CI" holds the development deployment until this workflow passes,
+#   and the staging and production promotions in railway-deploy.yml require
+#   this workflow to have passed on the exact commit they promote.
+#
+# All third-party actions are pinned to full commit SHAs (the tag is noted).
+# Scanner images are pinned to versions; their digests are listed in docs/CI_CD.md.
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Superseded PR runs are cancelled; branch pushes always finish, so each
+  # commit Railway might deploy has a definite result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.0
+  OSV_SCANNER_IMAGE: ghcr.io/google/osv-scanner:v2.2.4
+  TRIVY_IMAGE: aquasec/trivy:0.76.2
+  MINIO_IMAGE: chainguard/minio@sha256:59667194421209c2c1eacbe761e24787e047985c5dfa96b15da9b59fe9b55cd0
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.full.outputs.all == 'true' || steps.filter.outputs.backend == 'true' }}
+      admin: ${{ steps.full.outputs.all == 'true' || steps.filter.outputs.admin == 'true' }}
+      flutter: ${{ steps.full.outputs.all == 'true' || steps.filter.outputs.flutter == 'true' }}
+      images: ${{ steps.full.outputs.all == 'true' || steps.filter.outputs.images == 'true' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: full
+        name: Deployment branches and manual runs check everything
+        run: |
+          case "${{ github.event_name }}:${{ github.ref }}" in
+            push:refs/heads/develop|push:refs/heads/main|workflow_dispatch:*) echo "all=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "all=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - id: filter
+        if: steps.full.outputs.all != 'true'
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          filters: |
+            backend: ["backend/**", "docs/DATABASE_SCHEMA.md", ".github/workflows/ci.yml"]
+            admin: ["admin/**", ".github/workflows/ci.yml"]
+            flutter: ["frontend/**", ".github/workflows/ci.yml"]
+            images: ["backend/**", "admin/**", "deploy/**", "docker-compose.yml", ".github/workflows/ci.yml"]
+
+  backend:
+    name: Backend (Go)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_DB: legaladvisory_test
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d legaladvisory_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      # Throwaway CI-only values for the service containers above.
+      TEST_DATABASE_URL: postgres://ci:ci-only-password@localhost:5432/legaladvisory_test?sslmode=disable
+      TEST_REDIS_URL: redis://localhost:6379/15
+      TEST_S3_ENDPOINT: http://localhost:9000
+      S3_BUCKET: legaladvisory-ci
+      S3_ACCESS_KEY_ID: ci-only-user
+      S3_SECRET_ACCESS_KEY: ci-only-password
+      DATABASE_URL: postgres://ci:ci-only-password@localhost:5432/legaladvisory_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+
+      - name: go mod tidy is clean
+        run: go mod tidy && git diff --exit-code go.mod go.sum
+
+      - name: go vet
+        run: go vet ./... && go vet -tags integration,perf ./...
+
+      - name: Static analysis (golangci-lint, including gosec)
+        uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8.0.0
+        with:
+          version: v2.14.0
+          working-directory: backend
+          args: --build-tags integration,perf
+
+      - name: Dependency vulnerabilities (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+      - name: Build
+        run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bin/" ./cmd/api ./cmd/migrate ./cmd/staff
+
+      - name: Unit tests
+        run: go test -race -count=1 ./...
+
+      - name: Lint OpenAPI document
+        run: npx --yes @redocly/cli@2 lint api/openapi.yaml
+
+      - name: Migrations up / down all / up
+        env:
+          APP_ENV: test
+        run: |
+          go run ./cmd/migrate up
+          go run ./cmd/migrate down all
+          go run ./cmd/migrate up
+
+      - name: Schema reference is up to date
+        run: |
+          go run ./cmd/dbdoc
+          git diff --exit-code -- ../docs/DATABASE_SCHEMA.md
+
+      # Service containers cannot pass the server arguments MinIO needs, so it
+      # is started here (same pinned image as docker-compose.yml), and its own
+      # client creates the bucket.
+      - name: Start MinIO (S3-compatible, standing in for R2) for storage tests
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER="$S3_ACCESS_KEY_ID" -e MINIO_ROOT_PASSWORD="$S3_SECRET_ACCESS_KEY" -e MC_CONFIG_DIR=/tmp/.mc \
+            "$MINIO_IMAGE" server /data
+          for _ in $(seq 1 30); do
+            docker exec minio sh -c 'MC_HOST_local="http://$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD@127.0.0.1:9000" mc ready local' >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker exec -e BUCKET="$S3_BUCKET" minio sh -c 'MC_HOST_local="http://$MINIO_ROOT_USER:$MINIO_ROOT_PASSWORD@127.0.0.1:9000" mc mb --ignore-existing "local/$BUCKET"'
+
+      - name: Integration and database tests
+        # -race: the concurrency and end-to-end scenarios run many requests at once.
+        run: go test -race -tags integration -count=1 -timeout 20m ./tests/...
+
+  admin:
+    name: Admin (Next.js)
+    needs: changes
+    if: needs.changes.outputs.admin == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - run: npm ci
+      - name: Format
+        run: npm run format:check
+      - name: Lint (ESLint)
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+      # Gate on runtime dependencies; dev-tooling advisories are tracked by Dependabot.
+      - name: Dependency vulnerabilities (npm audit, production)
+        run: npm audit --omit=dev --audit-level=high
+
+  flutter:
+    name: Flutter
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.38.9
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # build_runner's AOT mode does not support dependencies with build hooks; JIT works.
+      - name: Generated code is up to date
+        run: |
+          dart run build_runner build --delete-conflicting-outputs --force-jit
+          # Generators write 80-column code; the project formats at 100.
+          dart format --line-length 100 lib
+          git diff --exit-code -- lib
+      - name: Format
+        run: dart format --line-length 100 --output=none --set-exit-if-changed lib test integration_test
+      - name: Analyze
+        run: flutter analyze
+      - name: Test
+        run: flutter test
+      - name: Integration flows (headless)
+        run: flutter test integration_test -d flutter-tester
+
+  images:
+    name: Docker images
+    needs: changes
+    if: needs.changes.outputs.images == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build backend image (Railway service legaladvisory-backend)
+        run: docker build -t legaladvisory-api:ci backend
+      - name: Build admin image (Railway service legaladvisory-admin)
+        run: docker build -t legaladvisory-admin:ci admin
+      - name: Image vulnerabilities (Trivy)
+        run: |
+          for image in legaladvisory-api:ci legaladvisory-admin:ci; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image \
+              --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress "$image"
+          done
+      # The backend's PORT handling is covered by unit tests and, with a real
+      # database, by the smoke test below.
+      - name: Admin image serves on the platform's PORT
+        run: |
+          docker run -d --name admin -e PORT=4100 \
+            -e API_BASE_URL=http://legaladvisory-backend.railway.internal:8080 \
+            -e ADMIN_PUBLIC_URL=https://admin.example.test legaladvisory-admin:ci
+          for _ in $(seq 1 30); do
+            docker exec admin node -e "fetch('http://127.0.0.1:4100/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" && exit 0
+            sleep 1
+          done
+          docker logs admin; exit 1
+      - name: Self-hosted production stack smoke test (deploy/)
+        working-directory: deploy
+        run: |
+          shellcheck scripts/*.sh postgres/*.sh postgres/initdb/*.sh redis/*.sh
+          bash scripts/smoke-test.sh
+
+  security:
+    name: Security scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # secret scanning covers the whole history
+      - name: Secret scanning (gitleaks, full git history)
+        run: docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo --no-banner --redact --verbose
+      - name: Dependency scanning (OSV) for the Go, npm and Dart lockfiles
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo "$OSV_SCANNER_IMAGE" scan source \
+            -L backend/go.mod -L admin/package-lock.json -L frontend/pubspec.lock
+      - name: Static analysis of Dockerfiles and IaC (Trivy misconfiguration)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo "$TRIVY_IMAGE" config --severity HIGH,CRITICAL --exit-code 1 \
+            --skip-dirs frontend --skip-dirs admin/node_modules .
+
+  # GitHub code scanning. Free on public repositories; private ones need
+  # GitHub Code Security. Enable with the repository variable CODEQL_ENABLED=true.
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    if: vars.CODEQL_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [go, javascript-typescript]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        if: matrix.language == 'go'
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: github/codeql-action/init@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d # v3.39.4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
+          queries: security-extended
+      - uses: github/codeql-action/autobuild@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d # v3.39.4
+        if: matrix.language == 'go'
+        with:
+          working-directory: backend
+      - uses: github/codeql-action/analyze@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d # v3.39.4
+
+  # One stable check to require in branch protection. Skipped jobs (parts
+  # that did not change) count as passed; failures and cancellations do not.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [changes, backend, admin, flutter, images, security, codeql]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All required jobs succeeded or were skipped
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -qE '"(failure|cancelled)"'; then
+            echo "::error::A CI job failed or was cancelled."
+            exit 1
+          fi

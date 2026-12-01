@@ -1,0 +1,225 @@
+name: Railway deploy
+
+# Promotes a commit that passed CI to a Railway environment and verifies it
+# (docs/CI_CD.md). Railway deploys from GitHub; this workflow only decides
+# WHICH commit an environment's branch points to, after the checks below.
+#
+#   development  Railway auto-deploys branch `develop` itself, with "Wait for
+#                CI" on. This workflow only verifies it (run manually with
+#                verify_only, or after a deploy).
+#   staging      Branch `staging`. Promoted here automatically after CI passes
+#                on `main`.
+#   production   Branch `production`. Promoted here only by a manual run,
+#                approved through the GitHub environment's required reviewers.
+#
+# Staging and production refuse to deploy until their GitHub environment has
+# DEPLOY_ENABLED=true, set only after the secrets and the Railway configuration
+# have been verified (preflight). Railway credentials live only in GitHub
+# environment secrets (RAILWAY_TOKEN, a project token per environment).
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Railway environment
+        type: choice
+        options: [staging, production, development]
+        default: staging
+      sha:
+        description: "Commit to deploy (default: the head of main; development verifies develop)"
+        type: string
+        required: false
+      verify_only:
+        description: Only verify what is running (no promotion)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One deployment per environment at a time; never cancel one half-way.
+  group: railway-deploy-${{ github.event_name == 'workflow_run' && 'staging' || inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  RAILWAY_CLI_VERSION: 5.71.0
+
+jobs:
+  plan:
+    name: Plan
+    # Automatic runs: only after a successful CI run on a push to main.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      environment: ${{ steps.plan.outputs.environment }}
+      branch: ${{ steps.plan.outputs.branch }}
+      sha: ${{ steps.plan.outputs.sha }}
+      verify_only: ${{ steps.plan.outputs.verify_only }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - id: plan
+        name: Choose environment and commit; require CI to have passed on it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_ENV: ${{ inputs.environment }}
+          INPUT_SHA: ${{ inputs.sha }}
+          INPUT_VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_run ]; then
+            environment=staging sha=$RUN_SHA verify_only=false
+          else
+            environment=$INPUT_ENV verify_only=${INPUT_VERIFY_ONLY:-false}
+            sha=${INPUT_SHA:-}
+          fi
+          case "$environment" in
+            development) branch=develop; verify_only=true ;; # Railway deploys develop itself
+            staging) branch=staging ;;
+            production) branch=production ;;
+          esac
+          source_branch=main
+          [ "$environment" = development ] && source_branch=develop
+          if [ -z "$sha" ]; then
+            if [ "$verify_only" = true ]; then
+              sha="$(git rev-parse "origin/$branch" 2>/dev/null || git rev-parse "origin/$source_branch")"
+            else
+              sha="$(git rev-parse "origin/$source_branch")"
+            fi
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { sha="$(git rev-parse --verify "$sha^{commit}")"; }
+          if [ "$verify_only" != true ]; then
+            git merge-base --is-ancestor "$sha" "origin/$source_branch" ||
+              { echo "::error::$sha is not on $source_branch; only reviewed $source_branch commits are deployed"; exit 1; }
+            passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&status=success&per_page=1" --jq '.total_count')"
+            [ "$passed" -gt 0 ] || { echo "::error::CI has not passed on $sha"; exit 1; }
+          fi
+          {
+            echo "environment=$environment"
+            echo "branch=$branch"
+            echo "sha=$sha"
+            echo "verify_only=$verify_only"
+          } >> "$GITHUB_OUTPUT"
+          echo "### $environment ← ${sha:0:12} (branch \`$branch\`, verify only: $verify_only)" >> "$GITHUB_STEP_SUMMARY"
+
+  preflight:
+    name: Preflight (${{ needs.plan.outputs.environment }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Loads the environment's secrets and variables; production's required
+    # reviewers approve here, before anything changes.
+    environment: ${{ needs.plan.outputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Railway CLI
+        if: needs.plan.outputs.verify_only != 'true'
+        run: npm install --global --no-fund --no-audit "@railway/cli@$RAILWAY_CLI_VERSION"
+      - name: Secrets, URLs and Railway configuration
+        env:
+          TARGET_ENV: ${{ needs.plan.outputs.environment }}
+          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+          ADMIN_URL: ${{ vars.ADMIN_URL }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          # Verification changes nothing and needs only the public URLs.
+          VERIFY_ONLY: ${{ needs.plan.outputs.verify_only == 'true' && '1' || '' }}
+        run: bash .github/scripts/preflight.sh
+
+  promote:
+    name: Promote to ${{ needs.plan.outputs.environment }}
+    needs: [plan, preflight]
+    if: needs.plan.outputs.verify_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ needs.plan.outputs.environment }}
+    permissions:
+      contents: write # moves the environment branch; nothing else
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Fast-forward the environment branch (Railway deploys it)
+        env:
+          BRANCH: ${{ needs.plan.outputs.branch }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          current="$(git rev-parse --verify --quiet "origin/$BRANCH" || true)"
+          if [ "$current" = "$SHA" ]; then
+            echo "$BRANCH is already at ${SHA:0:12}; nothing to deploy, verifying what runs."
+            exit 0
+          fi
+          if [ -n "$current" ] && ! git merge-base --is-ancestor "$current" "$SHA"; then
+            echo "::error::$BRANCH (${current:0:12}) is not an ancestor of ${SHA:0:12}. Refusing to rewrite it; see docs/CI_CD.md §6 (rollback)."
+            exit 1
+          fi
+          # No --force: only fast-forwards. A push made with the workflow token
+          # does not start other workflows; Railway sees the branch move.
+          git push origin "$SHA:refs/heads/$BRANCH"
+          echo "Promoted ${SHA:0:12} to $BRANCH" >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: Verify ${{ needs.plan.outputs.environment }}
+    needs: [plan, preflight, promote]
+    if: always() && needs.preflight.result == 'success' && (needs.promote.result == 'success' || needs.promote.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ needs.plan.outputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Backend health, database and Redis connectivity, admin availability
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+          ADMIN_URL: ${{ vars.ADMIN_URL }}
+          EXPECTED_RELEASE: ${{ needs.plan.outputs.sha }}
+          WAIT_SECONDS: "1200"
+        run: bash .github/scripts/verify-deployment.sh
+
+  notify-failure:
+    name: Notify failure
+    needs: [plan, preflight, promote, verify]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update a deployment-failure issue; post to the alert webhook
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_WEBHOOK_URL: ${{ secrets.DEPLOY_ALERT_WEBHOOK_URL }}
+          ENVIRONMENT: ${{ needs.plan.outputs.environment || 'unknown' }}
+          SHA: ${{ needs.plan.outputs.sha || github.sha }}
+          RESULTS: "plan=${{ needs.plan.result }} preflight=${{ needs.preflight.result }} promote=${{ needs.promote.result }} verify=${{ needs.verify.result }}"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Railway deployment to $ENVIRONMENT failed"
+          body="$(printf 'Commit: %s\nJobs: %s\nRun: %s\n\nRollback: docs/CI_CD.md §6 (Railway dashboard → service → Deployments → previous deployment → Rollback).' "$SHA" "$RESULTS" "$RUN_URL")"
+          gh label create deploy-failure --repo "$GITHUB_REPOSITORY" --color B60205 --description "Railway deployment failed" 2>/dev/null || true
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --label deploy-failure --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label deploy-failure --body "$body"
+          fi
+          # Optional Slack-compatible incoming webhook (repository secret).
+          if [ -n "${ALERT_WEBHOOK_URL:-}" ]; then
+            jq -n --arg t ":rotating_light: $title (${SHA:0:12}). $RUN_URL" '{text: $t}' |
+              curl -sS --fail --max-time 10 -H 'Content-Type: application/json' -d @- "$ALERT_WEBHOOK_URL" >/dev/null ||
+              echo "::warning::The alert webhook could not be reached."
+          fi

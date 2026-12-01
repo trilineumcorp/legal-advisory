@@ -1,0 +1,13 @@
+# Only what the build needs goes into the context.
+node_modules
+.next
+coverage
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.tsbuildinfo
+Dockerfile
+.dockerignore
+.git

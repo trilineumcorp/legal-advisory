@@ -1,0 +1,11 @@
+BEGIN;
+DROP TABLE IF EXISTS consultation_sessions;
+DROP TABLE IF EXISTS booking_status_history;
+DROP FUNCTION IF EXISTS forbid_status_history_edits();
+DROP TABLE IF EXISTS bookings;
+DROP FUNCTION IF EXISTS forbid_booking_term_changes();
+DROP FUNCTION IF EXISTS enforce_booking_transition();
+DROP FUNCTION IF EXISTS booking_transition_allowed(text, text);
+DROP TABLE IF EXISTS cancellation_policies;
+DROP FUNCTION IF EXISTS forbid_policy_rule_changes();
+COMMIT;

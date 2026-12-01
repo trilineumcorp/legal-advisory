@@ -1,0 +1,221 @@
+# Production stack for one host: the API, PostgreSQL and Redis
+# (docs/DEPLOYMENT.md). The development stack is ../docker-compose.yml and
+# shares nothing with this file.
+#
+#   cd deploy
+#   ./scripts/init-secrets.sh                 # once: keys, passwords, internal TLS
+#   cp production.env.example production.env # then fill it in (no secrets in it)
+#   docker compose -f docker-compose.prod.yml --env-file production.env up -d --build
+#
+# Secrets are files under ./secrets (git-ignored, generated on the server),
+# mounted read-only at /run/secrets and read by the API through NAME_FILE.
+# None is in this file, in production.env or in any image.
+#
+# PostgreSQL and Redis are on an internal network: no published ports and no
+# route to the internet. All connections use TLS from a private CA, verified
+# by hostname. The API listens on 127.0.0.1 only; put a TLS-terminating
+# reverse proxy or load balancer in front of it.
+
+name: legaladvisory-prod
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: *logging
+
+# One image for the API, the migration job and the staff CLI. Built by the
+# backend service (or pulled: set API_IMAGE to a registry tag).
+x-api-image: &api-image
+  image: ${API_IMAGE:-legaladvisory-api:latest}
+
+services:
+  postgres:
+    <<: *hardening
+    # PostgreSQL 16 with PostGIS, pinned by digest.
+    image: postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
+    # The entrypoint changes ownership and drops to the postgres user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    entrypoint: ["/bin/sh", "/etc/legaladvisory/start.sh"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-legaladvisory}
+      POSTGRES_USER: ${POSTGRES_OWNER:-legaladvisory_owner}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+      PG_SHARED_BUFFERS: ${PG_SHARED_BUFFERS:-256MB}
+      PG_MAX_CONNECTIONS: ${PG_MAX_CONNECTIONS:-100}
+      TZ: UTC
+      PGTZ: UTC
+    secrets: [postgres_password, postgres_app_password, postgres_tls_cert, postgres_tls_key]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/start.sh:/etc/legaladvisory/start.sh:ro
+      - ./postgres/pg_hba.conf:/etc/legaladvisory/pg_hba.conf:ro
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
+    read_only: true
+    tmpfs: [/tmp, /var/run/postgresql]
+    shm_size: 256mb
+    networks: [data]
+    healthcheck:
+      # Over TLS on the network address, as the API connects.
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$(cat /run/secrets/postgres_password)\" psql \"host=127.0.0.1 sslmode=require user=$$POSTGRES_USER dbname=$$POSTGRES_DB\" -tAc 'SELECT 1' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { memory: "${PG_MEMORY_LIMIT:-1g}" }
+
+  redis:
+    <<: *hardening
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    cap_add: [CHOWN, SETGID, SETUID]
+    entrypoint: ["/bin/sh", "/etc/legaladvisory/start.sh"]
+    environment:
+      REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-256mb}
+    secrets: [redis_password, redis_tls_cert, redis_tls_key, internal_ca]
+    volumes:
+      - ./redis/start.sh:/etc/legaladvisory/start.sh:ro
+    read_only: true
+    tmpfs: [/tmp, /data]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli --tls --cacert /run/secrets/internal_ca -h redis ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits: { memory: "${REDIS_MEMORY_LIMIT:-384m}" }
+
+  # One-shot: applies pending migrations as the schema owner, then exits.
+  # The API starts only after it succeeds.
+  migrate:
+    <<: [*hardening, *api-image]
+    entrypoint: ["/app/migrate"]
+    command: ["up"]
+    restart: "no"
+    environment:
+      APP_ENV: production
+      MIGRATE_DATABASE_URL_FILE: /run/secrets/migrate_database_url
+      SSL_CERT_DIR: /run/secrets/ca
+    secrets:
+      - migrate_database_url
+      - { source: internal_ca, target: ca/internal-ca.crt }
+    read_only: true
+    networks: [data]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  backend:
+    <<: [*hardening, *api-image]
+    build:
+      context: ../backend
+      args:
+        VERSION: ${API_VERSION:-dev}
+    # The image has no ENTRYPOINT (its CMD is /app/api), so that platforms
+    # can set any command; here the API binary takes subcommands such as
+    # `run --rm backend check-config`.
+    entrypoint: ["/app/api"]
+    # Settings that are not secret (see production.env.example).
+    env_file: [{ path: "${ENV_FILE:-./production.env}", required: true }]
+    environment:
+      APP_ENV: production
+      HTTP_ADDR: ":8080"
+      # Every secret as a file. The internal CA is trusted next to the
+      # public ones (for S3, Cashfree, FCM), so PostgreSQL and Redis are
+      # verified by hostname.
+      SSL_CERT_DIR: /run/secrets/ca
+      DATABASE_URL_FILE: /run/secrets/database_url
+      REDIS_URL_FILE: /run/secrets/redis_url
+      JWT_SIGNING_KEY_FILE: /run/secrets/jwt_signing_key
+      OTP_HMAC_KEY_FILE: /run/secrets/otp_hmac_key
+      MFA_ENCRYPTION_KEY_FILE: /run/secrets/mfa_encryption_key
+      MESSAGE_ENCRYPTION_KEY_FILE: /run/secrets/message_encryption_key
+      CASHFREE_SECRET_KEY_FILE: /run/secrets/cashfree_secret_key
+      LIVEKIT_API_SECRET_FILE: /run/secrets/livekit_api_secret
+      FCM_SERVICE_ACCOUNT_JSON_FILE: /run/secrets/fcm_service_account_json
+    secrets:
+      - database_url
+      - redis_url
+      - jwt_signing_key
+      - otp_hmac_key
+      - mfa_encryption_key
+      - message_encryption_key
+      - cashfree_secret_key
+      - livekit_api_secret
+      - fcm_service_account_json
+      - { source: internal_ca, target: ca/internal-ca.crt }
+    read_only: true
+    tmpfs: [/tmp]
+    ports:
+      # Loopback only: the reverse proxy or load balancer terminates TLS.
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8080}:8080"
+    networks: [edge, data]
+    healthcheck:
+      # Ready = serving, with PostgreSQL and Redis reachable.
+      test: ["CMD", "/app/api", "healthcheck", "-ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 30s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    deploy:
+      resources:
+        # Password hashing alone can take 4 x 64 MiB (pkg/password).
+        limits: { memory: "${API_MEMORY_LIMIT:-1g}", pids: 512 }
+
+  # Malware scanner for uploads, required by the API in production. Bundled
+  # here as an option: `--profile antivirus`, with CLAMAV_ADDRESS=clamav:3310.
+  # Or point CLAMAV_ADDRESS at a scanner run elsewhere. It downloads its
+  # signatures on first start (several minutes, about 1 GB of memory).
+  clamav:
+    image: clamav/clamav:1.4
+    profiles: ["antivirus"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    volumes:
+      - clamav-data:/var/lib/clamav
+    networks: [edge, data]
+
+networks:
+  # The API's way out (S3, Cashfree, FCM, LiveKit) and in (published port).
+  edge: {}
+  # PostgreSQL and Redis: reachable only from containers on this network.
+  data:
+    internal: true
+
+volumes:
+  postgres-data:
+  clamav-data:
+
+# Files under ${SECRETS_DIR:-./secrets}, created by scripts/init-secrets.sh
+# (third-party secrets are filled in by hand). Never commit them.
+secrets:
+  postgres_password:        { file: "${SECRETS_DIR:-./secrets}/postgres_password" }
+  postgres_app_password:    { file: "${SECRETS_DIR:-./secrets}/postgres_app_password" }
+  migrate_database_url:     { file: "${SECRETS_DIR:-./secrets}/migrate_database_url" }
+  database_url:             { file: "${SECRETS_DIR:-./secrets}/database_url" }
+  redis_password:           { file: "${SECRETS_DIR:-./secrets}/redis_password" }
+  redis_url:                { file: "${SECRETS_DIR:-./secrets}/redis_url" }
+  jwt_signing_key:          { file: "${SECRETS_DIR:-./secrets}/jwt_signing_key" }
+  otp_hmac_key:             { file: "${SECRETS_DIR:-./secrets}/otp_hmac_key" }
+  mfa_encryption_key:       { file: "${SECRETS_DIR:-./secrets}/mfa_encryption_key" }
+  message_encryption_key:   { file: "${SECRETS_DIR:-./secrets}/message_encryption_key" }
+  cashfree_secret_key:      { file: "${SECRETS_DIR:-./secrets}/cashfree_secret_key" }
+  livekit_api_secret:       { file: "${SECRETS_DIR:-./secrets}/livekit_api_secret" }
+  fcm_service_account_json: { file: "${SECRETS_DIR:-./secrets}/fcm_service_account_json" }
+  internal_ca:              { file: "${SECRETS_DIR:-./secrets}/tls/internal-ca.crt" }
+  postgres_tls_cert:        { file: "${SECRETS_DIR:-./secrets}/tls/postgres.crt" }
+  postgres_tls_key:         { file: "${SECRETS_DIR:-./secrets}/tls/postgres.key" }
+  redis_tls_cert:           { file: "${SECRETS_DIR:-./secrets}/tls/redis.crt" }
+  redis_tls_key:            { file: "${SECRETS_DIR:-./secrets}/tls/redis.key" }

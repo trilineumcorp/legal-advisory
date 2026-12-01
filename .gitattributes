@@ -1,0 +1,19 @@
+# Normalise line endings in the repository to LF on every platform.
+* text=auto eol=lf
+
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.jar  binary
+*.pdf  binary
+
+# Generated code: collapse in diffs.
+frontend/**/*.g.dart        linguist-generated=true
+frontend/**/*.freezed.dart  linguist-generated=true
+admin/package-lock.json     linguist-generated=true

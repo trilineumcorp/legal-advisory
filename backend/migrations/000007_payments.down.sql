@@ -1,0 +1,10 @@
+BEGIN;
+DROP TABLE IF EXISTS refunds;
+DROP FUNCTION IF EXISTS check_refund_total();
+DROP TABLE IF EXISTS payment_events;
+DROP FUNCTION IF EXISTS guard_payment_events();
+DROP TABLE IF EXISTS payments;
+DROP FUNCTION IF EXISTS enforce_payment_transition();
+DROP FUNCTION IF EXISTS payment_transition_allowed(text, text);
+DROP FUNCTION IF EXISTS check_payment_matches_booking();
+COMMIT;

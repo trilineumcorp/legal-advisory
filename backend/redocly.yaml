@@ -1,0 +1,11 @@
+# Redocly CLI lint configuration for api/openapi.yaml.
+#   npx @redocly/cli lint api/openapi.yaml
+extends:
+  - recommended
+rules:
+  # Shared components (envelopes, error responses, pagination parameters) are
+  # defined ahead of the endpoints that will use them. Re-enable once the
+  # first feature endpoints are documented.
+  no-unused-components: off
+  # The localhost server is intentional: it documents local development.
+  no-server-example.com: off

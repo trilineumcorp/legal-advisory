@@ -1,0 +1,18 @@
+# Only what the build needs goes into the context.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+bin/
+tests/
+perf/
+*.test
+*.exe
+coverage.*
+.git
+Dockerfile
+.dockerignore
+Makefile
+README.md
+api/openapi.yaml.bak

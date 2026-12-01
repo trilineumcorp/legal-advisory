@@ -1,0 +1,10 @@
+BEGIN;
+DROP TABLE IF EXISTS messages;
+DROP TABLE IF EXISTS conversation_participants;
+DROP TABLE IF EXISTS conversations;
+DROP TABLE IF EXISTS support_ticket_messages;
+DROP TABLE IF EXISTS document_access_logs;
+DROP FUNCTION IF EXISTS forbid_access_log_edits();
+DROP TABLE IF EXISTS documents;
+DROP TABLE IF EXISTS support_tickets;
+COMMIT;
