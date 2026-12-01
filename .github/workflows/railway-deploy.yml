@@ -65,7 +65,7 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       verify_only: ${{ steps.plan.outputs.verify_only }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - id: plan
@@ -123,7 +123,7 @@ jobs:
     # reviewers approve here, before anything changes.
     environment: ${{ needs.plan.outputs.environment }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Railway CLI
         if: needs.plan.outputs.verify_only != 'true'
         run: npm install --global --no-fund --no-audit "@railway/cli@$RAILWAY_CLI_VERSION"
@@ -148,7 +148,7 @@ jobs:
     permissions:
       contents: write # moves the environment branch; nothing else
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Fast-forward the environment branch (Railway deploys it)
@@ -179,7 +179,7 @@ jobs:
     timeout-minutes: 30
     environment: ${{ needs.plan.outputs.environment }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Backend health, database and Redis connectivity, admin availability
         env:
           BACKEND_URL: ${{ vars.BACKEND_URL }}
