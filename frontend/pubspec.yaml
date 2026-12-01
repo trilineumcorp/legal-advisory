@@ -49,7 +49,7 @@ dependencies:
   web_socket_channel: ^3.0.3
   livekit_client: ^2.11.0
   firebase_core: ^5.1.0
-  firebase_messaging: ^17.0.1
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:
