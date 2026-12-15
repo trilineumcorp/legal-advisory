@@ -232,7 +232,7 @@ class _Loaded extends ConsumerWidget {
                             ),
                             Text(
                               Fmt.money(price.total, price.currency),
-                              style: text.titleLarge?.copyWith(color: scheme.primary),
+                              style: text.titleLarge?.copyWith(color: AppColors.linkBlue),
                             ),
                           ],
                         ),

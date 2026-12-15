@@ -250,7 +250,7 @@ Carried forward:
 Done (mobile app, [frontend/README.md](../frontend/README.md)):
 - **Screens:**
   - Splash restores the session and offers a retry when offline.
-  - Three-page onboarding is shown once.
+  - Three-page onboarding is shown at every launch while signed out.
   - Sign-in works by password (phone or email) or by SMS code.
   - Registration covers client or lawyer, a verified phone, then details with terms consent.
   - The OTP screen supports autofill and a resend countdown.

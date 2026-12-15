@@ -6,7 +6,8 @@ import '../constants/app_constants.dart';
 /// returns where the user must go instead, or null to allow navigation.
 ///
 /// * While the session is being restored, only the splash screen shows.
-/// * Signed-out users see the introduction once, then only `/auth/*`.
+/// * Signed-out users see the introduction once per launch, then only
+///   `/auth/*`. Signed-in users never see it.
 /// * Staff and unsupported accounts are signed out and see an explanation.
 /// * Signed-in users stay inside the tree of their experience: a client can
 ///   never reach `/lawyer/*` and the other way round.

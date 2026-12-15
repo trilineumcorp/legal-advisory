@@ -340,10 +340,7 @@ class _Section extends StatelessWidget {
         children: [
           Expanded(child: Text(title, style: text.titleSmall)),
           if (trailing != null)
-            Text(
-              trailing!,
-              style: text.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary),
-            ),
+            Text(trailing!, style: text.labelLarge?.copyWith(color: AppColors.linkBlue)),
         ],
       ),
     );

@@ -39,11 +39,8 @@ class EmptyState extends StatelessWidget {
               Container(
                 width: size,
                 height: size,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: scheme.primaryContainer.withValues(alpha: 0.5),
-                ),
-                child: Icon(icon, size: size * 0.48, color: scheme.primary),
+                decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.surface2),
+                child: Icon(icon, size: size * 0.48, color: AppColors.linkBlue),
               ),
               SizedBox(height: compact ? Gaps.sm + 4 : Gaps.lg),
               Text(

@@ -1,19 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/constants/app_constants.dart';
-import '../../../core/storage/preferences.dart';
-
-/// Whether the first-launch introduction has been completed on this device.
+/// Whether the introduction has been seen since the app was launched.
+///
+/// Kept in memory only, so signed-out users see the introduction at every
+/// launch. Signed-in users go straight to their home screen (see
+/// `resolveRedirect`).
 class OnboardingController extends Notifier<bool> {
   @override
-  bool build() =>
-      ref.watch(sharedPreferencesProvider).getBool(PreferenceKeys.onboardingSeen) ?? false;
+  bool build() => false;
 
-  /// Marks the introduction as seen.
-  Future<void> complete() async {
-    state = true;
-    await ref.read(sharedPreferencesProvider).setBool(PreferenceKeys.onboardingSeen, true);
-  }
+  /// Marks the introduction as seen until the app is next launched.
+  void complete() => state = true;
 }
 
 final onboardingSeenProvider = NotifierProvider<OnboardingController, bool>(

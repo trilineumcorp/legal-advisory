@@ -6,31 +6,42 @@ part of 'payments_repository.dart';
 // JsonSerializableGenerator
 // **************************************************************************
 
-_CheckoutOptions _$CheckoutOptionsFromJson(Map<String, dynamic> json) => $checkedCreate(
-  '_CheckoutOptions',
-  json,
-  ($checkedConvert) {
-    final val = _CheckoutOptions(
-      provider: $checkedConvert('provider', (v) => v as String? ?? 'CASHFREE'),
-      orderId: $checkedConvert('order_id', (v) => v as String),
-      paymentSessionId: $checkedConvert('payment_session_id', (v) => v as String),
-      environment: $checkedConvert('environment', (v) => v as String),
-      amount: $checkedConvert('amount', (v) => (v as num).toInt()),
-      currency: $checkedConvert('currency', (v) => v as String),
+_CheckoutOptions _$CheckoutOptionsFromJson(Map<String, dynamic> json) =>
+    $checkedCreate(
+      '_CheckoutOptions',
+      json,
+      ($checkedConvert) {
+        final val = _CheckoutOptions(
+          provider: $checkedConvert(
+            'provider',
+            (v) => v as String? ?? 'CASHFREE',
+          ),
+          orderId: $checkedConvert('order_id', (v) => v as String),
+          paymentSessionId: $checkedConvert(
+            'payment_session_id',
+            (v) => v as String,
+          ),
+          environment: $checkedConvert('environment', (v) => v as String),
+          amount: $checkedConvert('amount', (v) => (v as num).toInt()),
+          currency: $checkedConvert('currency', (v) => v as String),
+        );
+        return val;
+      },
+      fieldKeyMap: const {
+        'orderId': 'order_id',
+        'paymentSessionId': 'payment_session_id',
+      },
     );
-    return val;
-  },
-  fieldKeyMap: const {'orderId': 'order_id', 'paymentSessionId': 'payment_session_id'},
-);
 
-Map<String, dynamic> _$CheckoutOptionsToJson(_CheckoutOptions instance) => <String, dynamic>{
-  'provider': instance.provider,
-  'order_id': instance.orderId,
-  'payment_session_id': instance.paymentSessionId,
-  'environment': instance.environment,
-  'amount': instance.amount,
-  'currency': instance.currency,
-};
+Map<String, dynamic> _$CheckoutOptionsToJson(_CheckoutOptions instance) =>
+    <String, dynamic>{
+      'provider': instance.provider,
+      'order_id': instance.orderId,
+      'payment_session_id': instance.paymentSessionId,
+      'environment': instance.environment,
+      'amount': instance.amount,
+      'currency': instance.currency,
+    };
 
 _Payment _$PaymentFromJson(Map<String, dynamic> json) => $checkedCreate(
   '_Payment',
@@ -41,16 +52,28 @@ _Payment _$PaymentFromJson(Map<String, dynamic> json) => $checkedCreate(
       bookingId: $checkedConvert('booking_id', (v) => v as String),
       status: $checkedConvert(
         'status',
-        (v) => $enumDecode(_$PaymentStatusEnumMap, v, unknownValue: PaymentStatus.unknown),
+        (v) => $enumDecode(
+          _$PaymentStatusEnumMap,
+          v,
+          unknownValue: PaymentStatus.unknown,
+        ),
       ),
       amount: $checkedConvert('amount', (v) => (v as num).toInt()),
-      refundedAmount: $checkedConvert('refunded_amount', (v) => (v as num?)?.toInt() ?? 0),
+      refundedAmount: $checkedConvert(
+        'refunded_amount',
+        (v) => (v as num?)?.toInt() ?? 0,
+      ),
       currency: $checkedConvert('currency', (v) => v as String),
       method: $checkedConvert('method', (v) => v as String?),
-      failedAttempts: $checkedConvert('failed_attempts', (v) => (v as num?)?.toInt() ?? 0),
+      failedAttempts: $checkedConvert(
+        'failed_attempts',
+        (v) => (v as num?)?.toInt() ?? 0,
+      ),
       checkout: $checkedConvert(
         'checkout',
-        (v) => v == null ? null : CheckoutOptions.fromJson(v as Map<String, dynamic>),
+        (v) => v == null
+            ? null
+            : CheckoutOptions.fromJson(v as Map<String, dynamic>),
       ),
     );
     return val;

@@ -35,8 +35,9 @@ _FieldError _$FieldErrorFromJson(Map<String, dynamic> json) =>
       return val;
     });
 
-Map<String, dynamic> _$FieldErrorToJson(_FieldError instance) => <String, dynamic>{
-  'field': instance.field,
-  'code': instance.code,
-  'message': instance.message,
-};
+Map<String, dynamic> _$FieldErrorToJson(_FieldError instance) =>
+    <String, dynamic>{
+      'field': instance.field,
+      'code': instance.code,
+      'message': instance.message,
+    };

@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/format/formatters.dart';
 import '../../../core/reference/india.dart';
-import '../../../core/theme/app_theme.dart' show Gaps;
+import '../../../core/theme/app_theme.dart' show AppColors, Gaps;
 import '../../../core/widgets/responsive.dart';
 import '../../../core/widgets/states.dart';
 import '../../auth/presentation/widgets/submit_mixin.dart';
@@ -95,7 +95,7 @@ class LawyerProfileHubScreen extends ConsumerWidget {
                               const SizedBox(height: 4),
                               Text(
                                 p.verificationStatus.label,
-                                style: text.labelLarge?.copyWith(color: scheme.primary),
+                                style: text.labelLarge?.copyWith(color: AppColors.linkBlue),
                               ),
                             ],
                           ),

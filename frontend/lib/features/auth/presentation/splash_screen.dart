@@ -52,50 +52,38 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final text = Theme.of(context).textTheme;
     final error = _error;
     return Scaffold(
-      backgroundColor: AppColors.navyDeep,
-      body: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.navy, AppColors.navyDeep],
-          ),
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(Gaps.lg),
-            child: Column(
-              children: [
-                const Spacer(flex: 3),
-                const BrandMark(size: 96, onDark: true),
-                const SizedBox(height: Gaps.lg),
-                Text(
-                  AppConstants.appName,
-                  style: text.headlineMedium?.copyWith(color: Colors.white),
-                ),
-                const SizedBox(height: Gaps.sm),
-                Text(
-                  AppConstants.tagline,
-                  textAlign: TextAlign.center,
-                  style: text.bodyLarge?.copyWith(color: Colors.white.withValues(alpha: 0.75)),
-                ),
-                const Spacer(flex: 2),
-                SizedBox(
-                  height: 140,
-                  child: error == null
-                      ? const Center(
-                          child: SizedBox.square(
-                            dimension: 28,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.6,
-                              color: AppColors.gold,
-                            ),
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(Gaps.lg),
+          child: Column(
+            children: [
+              const Spacer(flex: 3),
+              const BrandMark(size: 96),
+              const SizedBox(height: Gaps.lg),
+              Text(AppConstants.appName, style: text.headlineMedium?.copyWith(color: Colors.white)),
+              const SizedBox(height: Gaps.sm),
+              Text(
+                AppConstants.tagline,
+                textAlign: TextAlign.center,
+                style: text.bodyLarge?.copyWith(color: AppColors.muted),
+              ),
+              const Spacer(flex: 2),
+              SizedBox(
+                height: 140,
+                child: error == null
+                    ? const Center(
+                        child: SizedBox.square(
+                          dimension: 28,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.6,
+                            color: AppColors.actionBlue,
                           ),
-                        )
-                      : _RestoreError(error: error, retrying: _restoring, onRetry: _restore),
-                ),
-              ],
-            ),
+                        ),
+                      )
+                    : _RestoreError(error: error, retrying: _restoring, onRetry: _restore),
+              ),
+            ],
           ),
         ),
       ),
@@ -121,16 +109,12 @@ class _RestoreError extends StatelessWidget {
         Text(
           error.message,
           textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.8)),
+          style: text.bodyMedium?.copyWith(color: AppColors.muted),
         ),
         const SizedBox(height: Gaps.md),
         OutlinedButton.icon(
           onPressed: retrying ? null : onRetry,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white,
-            side: const BorderSide(color: Colors.white54),
-            minimumSize: const Size(160, 48),
-          ),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(160, 48)),
           icon: const Icon(Icons.refresh_rounded),
           label: const Text('Try again'),
         ),

@@ -66,7 +66,7 @@ class ServiceTile extends StatelessWidget {
                 children: [
                   Text(
                     Fmt.money(service.pricing.total, service.pricing.currency),
-                    style: text.titleMedium?.copyWith(color: scheme.primary),
+                    style: text.titleMedium?.copyWith(color: AppColors.linkBlue),
                   ),
                   Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
                 ],

@@ -16,41 +16,50 @@ _BookingCancellation _$BookingCancellationFromJson(Map<String, dynamic> json) =>
       return val;
     });
 
-Map<String, dynamic> _$BookingCancellationToJson(_BookingCancellation instance) =>
-    <String, dynamic>{
-      'by': instance.by,
-      'reason': instance.reason,
-      'at': instance.at.toIso8601String(),
-    };
-
-_RescheduleRequest _$RescheduleRequestFromJson(Map<String, dynamic> json) => $checkedCreate(
-  '_RescheduleRequest',
-  json,
-  ($checkedConvert) {
-    final val = _RescheduleRequest(
-      startAt: $checkedConvert('start_at', (v) => DateTime.parse(v as String)),
-      endAt: $checkedConvert('end_at', (v) => DateTime.parse(v as String)),
-      requestedBy: $checkedConvert('requested_by', (v) => v as String),
-      requestedAt: $checkedConvert('requested_at', (v) => DateTime.parse(v as String)),
-      reason: $checkedConvert('reason', (v) => v as String?),
-    );
-    return val;
-  },
-  fieldKeyMap: const {
-    'startAt': 'start_at',
-    'endAt': 'end_at',
-    'requestedBy': 'requested_by',
-    'requestedAt': 'requested_at',
-  },
-);
-
-Map<String, dynamic> _$RescheduleRequestToJson(_RescheduleRequest instance) => <String, dynamic>{
-  'start_at': instance.startAt.toIso8601String(),
-  'end_at': instance.endAt.toIso8601String(),
-  'requested_by': instance.requestedBy,
-  'requested_at': instance.requestedAt.toIso8601String(),
+Map<String, dynamic> _$BookingCancellationToJson(
+  _BookingCancellation instance,
+) => <String, dynamic>{
+  'by': instance.by,
   'reason': instance.reason,
+  'at': instance.at.toIso8601String(),
 };
+
+_RescheduleRequest _$RescheduleRequestFromJson(Map<String, dynamic> json) =>
+    $checkedCreate(
+      '_RescheduleRequest',
+      json,
+      ($checkedConvert) {
+        final val = _RescheduleRequest(
+          startAt: $checkedConvert(
+            'start_at',
+            (v) => DateTime.parse(v as String),
+          ),
+          endAt: $checkedConvert('end_at', (v) => DateTime.parse(v as String)),
+          requestedBy: $checkedConvert('requested_by', (v) => v as String),
+          requestedAt: $checkedConvert(
+            'requested_at',
+            (v) => DateTime.parse(v as String),
+          ),
+          reason: $checkedConvert('reason', (v) => v as String?),
+        );
+        return val;
+      },
+      fieldKeyMap: const {
+        'startAt': 'start_at',
+        'endAt': 'end_at',
+        'requestedBy': 'requested_by',
+        'requestedAt': 'requested_at',
+      },
+    );
+
+Map<String, dynamic> _$RescheduleRequestToJson(_RescheduleRequest instance) =>
+    <String, dynamic>{
+      'start_at': instance.startAt.toIso8601String(),
+      'end_at': instance.endAt.toIso8601String(),
+      'requested_by': instance.requestedBy,
+      'requested_at': instance.requestedAt.toIso8601String(),
+      'reason': instance.reason,
+    };
 
 _Booking _$BookingFromJson(Map<String, dynamic> json) => $checkedCreate(
   '_Booking',
@@ -61,7 +70,11 @@ _Booking _$BookingFromJson(Map<String, dynamic> json) => $checkedCreate(
       reference: $checkedConvert('reference', (v) => v as String),
       status: $checkedConvert(
         'status',
-        (v) => $enumDecode(_$BookingStatusEnumMap, v, unknownValue: BookingStatus.unknown),
+        (v) => $enumDecode(
+          _$BookingStatusEnumMap,
+          v,
+          unknownValue: BookingStatus.unknown,
+        ),
       ),
       lawyerId: $checkedConvert('lawyer_id', (v) => v as String),
       lawyerName: $checkedConvert('lawyer_name', (v) => v as String),
@@ -75,20 +88,39 @@ _Booking _$BookingFromJson(Map<String, dynamic> json) => $checkedCreate(
         'hold_expires_at',
         (v) => v == null ? null : DateTime.parse(v as String),
       ),
-      acceptBy: $checkedConvert('accept_by', (v) => v == null ? null : DateTime.parse(v as String)),
-      price: $checkedConvert('price', (v) => ClientPrice.fromJson(v as Map<String, dynamic>)),
-      refundAmount: $checkedConvert('refund_amount', (v) => (v as num?)?.toInt() ?? 0),
+      acceptBy: $checkedConvert(
+        'accept_by',
+        (v) => v == null ? null : DateTime.parse(v as String),
+      ),
+      price: $checkedConvert(
+        'price',
+        (v) => ClientPrice.fromJson(v as Map<String, dynamic>),
+      ),
+      refundAmount: $checkedConvert(
+        'refund_amount',
+        (v) => (v as num?)?.toInt() ?? 0,
+      ),
       cancellation: $checkedConvert(
         'cancellation',
-        (v) => v == null ? null : BookingCancellation.fromJson(v as Map<String, dynamic>),
+        (v) => v == null
+            ? null
+            : BookingCancellation.fromJson(v as Map<String, dynamic>),
       ),
       rejectionReason: $checkedConvert('rejection_reason', (v) => v as String?),
       reschedule: $checkedConvert(
         'reschedule',
-        (v) => v == null ? null : RescheduleRequest.fromJson(v as Map<String, dynamic>),
+        (v) => v == null
+            ? null
+            : RescheduleRequest.fromJson(v as Map<String, dynamic>),
       ),
-      rescheduleCount: $checkedConvert('reschedule_count', (v) => (v as num?)?.toInt() ?? 0),
-      paidAt: $checkedConvert('paid_at', (v) => v == null ? null : DateTime.parse(v as String)),
+      rescheduleCount: $checkedConvert(
+        'reschedule_count',
+        (v) => (v as num?)?.toInt() ?? 0,
+      ),
+      paidAt: $checkedConvert(
+        'paid_at',
+        (v) => v == null ? null : DateTime.parse(v as String),
+      ),
       acceptedAt: $checkedConvert(
         'accepted_at',
         (v) => v == null ? null : DateTime.parse(v as String),
@@ -107,9 +139,14 @@ _Booking _$BookingFromJson(Map<String, dynamic> json) => $checkedCreate(
       ),
       allowedActions: $checkedConvert(
         'allowed_actions',
-        (v) => (v as List<dynamic>?)?.map((e) => e as String).toList() ?? const <String>[],
+        (v) =>
+            (v as List<dynamic>?)?.map((e) => e as String).toList() ??
+            const <String>[],
       ),
-      createdAt: $checkedConvert('created_at', (v) => DateTime.parse(v as String)),
+      createdAt: $checkedConvert(
+        'created_at',
+        (v) => DateTime.parse(v as String),
+      ),
     );
     return val;
   },

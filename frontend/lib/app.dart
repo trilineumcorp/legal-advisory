@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/config/app_config.dart';
@@ -43,9 +44,15 @@ class _LegalAdvisoryAppState extends ConsumerState<LegalAdvisoryApp> {
       title: AppConstants.appName,
       debugShowCheckedModeBanner: !config.isProduction,
       scaffoldMessengerKey: ref.watch(messengerKeyProvider),
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      // One look everywhere: black with a blue accent, whatever the system mode.
+      theme: AppTheme.dark(),
+      themeMode: ThemeMode.dark,
       routerConfig: ref.watch(appRouterProvider),
+      // Light status-bar icons on screens without an app bar.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.systemBars,
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }

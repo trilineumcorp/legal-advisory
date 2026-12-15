@@ -68,7 +68,7 @@ class AccountScreen extends ConsumerWidget {
                                       padding: const EdgeInsets.only(top: 4),
                                       child: Text(
                                         'Complete your profile',
-                                        style: text.labelLarge?.copyWith(color: scheme.primary),
+                                        style: text.labelLarge?.copyWith(color: AppColors.linkBlue),
                                       ),
                                     ),
                                 ],

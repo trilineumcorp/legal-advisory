@@ -6,12 +6,12 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legal_advisory/app.dart';
 import 'package:legal_advisory/core/config/app_config.dart';
-import 'package:legal_advisory/core/constants/app_constants.dart';
 import 'package:legal_advisory/core/network/api_client.dart';
 import 'package:legal_advisory/core/pagination/paged.dart';
 import 'package:legal_advisory/core/storage/preferences.dart';
 import 'package:legal_advisory/core/storage/token_storage.dart';
 import 'package:legal_advisory/features/chat/realtime/chat_realtime.dart';
+import 'package:legal_advisory/features/onboarding/application/onboarding_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_api.dart';
@@ -29,9 +29,11 @@ Future<List<Override>> testOverrides(
   AppConfig? config,
   SocketConnector? sockets,
 }) async {
-  SharedPreferences.setMockInitialValues({if (onboardingSeen) PreferenceKeys.onboardingSeen: true});
+  SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   return [
+    // Most tests start past the introduction, as if seen earlier this launch.
+    if (onboardingSeen) onboardingSeenProvider.overrideWith(_SeenOnboarding.new),
     appConfigProvider.overrideWithValue(config ?? testConfig),
     tokenStorageProvider.overrideWithValue(tokens ?? InMemoryTokenStorage()),
     httpClientAdapterProvider.overrideWithValue(api),
@@ -40,6 +42,11 @@ Future<List<Override>> testOverrides(
     // get a connection that never opens.
     socketConnectorProvider.overrideWithValue(sockets ?? (_) => Completer<SocketLink>().future),
   ];
+}
+
+class _SeenOnboarding extends OnboardingController {
+  @override
+  bool build() => true;
 }
 
 /// A plain client on [api] for repository tests.

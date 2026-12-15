@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legal_advisory/core/auth/auth_state.dart';
 import 'package:legal_advisory/core/router/app_router.dart';
-import 'package:legal_advisory/core/storage/preferences.dart';
 import 'package:legal_advisory/core/storage/token_storage.dart';
 import 'package:legal_advisory/features/auth/application/auth_controller.dart';
 import 'package:legal_advisory/features/auth/presentation/access_restricted_screen.dart';
@@ -15,6 +14,7 @@ import 'package:legal_advisory/features/auth/presentation/reset_password_screen.
 import 'package:legal_advisory/features/auth/presentation/splash_screen.dart';
 import 'package:legal_advisory/features/home/presentation/client_home_screen.dart';
 import 'package:legal_advisory/features/home/presentation/lawyer_home_screen.dart';
+import 'package:legal_advisory/features/onboarding/application/onboarding_controller.dart';
 import 'package:legal_advisory/features/onboarding/presentation/onboarding_screen.dart';
 
 import '../../helpers/fake_api.dart';
@@ -39,32 +39,124 @@ Future<void> type(WidgetTester tester, Finder finder, String text) async {
   await tester.pump();
 }
 
+/// Sign-in opens on the one-time code; "Sign in with password" switches.
+Future<void> usePassword(WidgetTester tester) async {
+  if (byKey('identifierField').evaluate().isEmpty) {
+    await tapAndSettle(tester, byKey('loginMethodToggle'));
+  }
+}
+
+/// Types a number, accepts the terms and sends the code.
+Future<void> sendLoginCode(WidgetTester tester, {String phone = '9876543210'}) async {
+  await type(tester, input('phoneField'), phone);
+  await tapAndSettle(tester, find.byType(Checkbox));
+  await tapAndSettle(tester, byKey('loginSubmit'));
+}
+
 Future<void> signInWithPassword(WidgetTester tester, {String password = 'my secret 123'}) async {
+  await usePassword(tester);
   await type(tester, byKey('identifierField'), '98765 43210');
   await type(tester, input('passwordField'), password);
   await tapAndSettle(tester, byKey('loginSubmit'));
 }
 
 void main() {
-  group('first launch', () {
-    testWidgets('introduction leads to registration and is shown once', (tester) async {
+  group('introduction at launch', () {
+    Finder slide(int index) => byKey('onboardingSlide-$index');
+    final getStarted = byKey('onboardingGetStarted');
+
+    /// The blue progress bar and the dashes of the slide [index].
+    Rect bar(WidgetTester tester, int index) =>
+        tester.getRect(find.descendant(of: slide(index), matching: byKey('onboardingProgressBar')));
+    Rect dash(WidgetTester tester, int index, int dash) =>
+        tester.getRect(find.descendant(of: slide(index), matching: byKey('onboardingDash-$dash')));
+
+    testWidgets('Get Started leads through the three slides to sign-in', (tester) async {
       final container = await pumpApp(tester, FakeApi(), onboardingSeen: false);
       expect(find.byType(OnboardingScreen), findsOneWidget);
-      expect(find.text('Lawyers you can trust'), findsOneWidget);
 
-      await tapAndSettle(tester, find.text('Next'));
-      await tapAndSettle(tester, find.text('Next'));
-      expect(find.text('Private by design'), findsOneWidget);
-      await tapAndSettle(tester, find.text('Create an account'));
+      for (var i = 0; i < 3; i++) {
+        expect(slide(i), findsOneWidget);
+        expect(find.text('Skip'), findsOneWidget);
+        expect(find.text('Get Started'), findsOneWidget);
+        expect(bar(tester, i), rectMoreOrLessEquals(dash(tester, i, i)), reason: 'slide $i');
+        await tapAndSettle(tester, getStarted);
+      }
 
-      expect(find.byType(RegisterScreen), findsOneWidget);
-      expect(container.read(sharedPreferencesProvider).getBool('onboarding.seen.v1'), isTrue);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(container.read(onboardingSeenProvider), isTrue);
+
+      // The introduction cannot be reached again during this launch.
+      container.read(appRouterProvider).go('/welcome');
+      await tester.pumpAndSettle();
+      expect(find.byType(OnboardingScreen), findsNothing);
+      expect(find.byType(LoginScreen), findsOneWidget);
     });
 
-    testWidgets('skip goes to sign-in', (tester) async {
+    testWidgets('the blue bar slides to the next dash as the page moves', (tester) async {
       await pumpApp(tester, FakeApi(), onboardingSeen: false);
-      await tapAndSettle(tester, find.text('Skip'));
-      expect(find.byType(LoginScreen), findsOneWidget);
+      await tester.tap(getStarted);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 225));
+
+      final moving = bar(tester, 0);
+      expect(moving.left, greaterThan(dash(tester, 0, 0).left + 1));
+      expect(moving.left, lessThan(dash(tester, 0, 1).left - 1));
+
+      await tester.pumpAndSettle();
+      expect(bar(tester, 1), rectMoreOrLessEquals(dash(tester, 1, 1)));
+    });
+
+    for (var start = 0; start < 3; start++) {
+      testWidgets('Skip on slide ${start + 1} goes straight to sign-in', (tester) async {
+        final container = await pumpApp(tester, FakeApi(), onboardingSeen: false);
+        for (var i = 0; i < start; i++) {
+          await tapAndSettle(tester, getStarted);
+        }
+        expect(slide(start), findsOneWidget);
+
+        await tapAndSettle(tester, byKey('onboardingSkip'));
+
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(container.read(onboardingSeenProvider), isTrue);
+      });
+    }
+
+    testWidgets('signed-in users go straight to their home at launch', (tester) async {
+      final api = FakeApi()
+        ..reply('POST', '/auth/refresh', 200, ok(tokenJson(access: 'a2', refresh: 'r2')))
+        ..reply('GET', '/me', 200, ok(userJson()));
+      await pumpApp(
+        tester,
+        api,
+        tokens: InMemoryTokenStorage(refreshToken: 'r1'),
+        onboardingSeen: false,
+      );
+      expect(find.byType(OnboardingScreen), findsNothing);
+      expect(find.byType(ClientHomeScreen), findsOneWidget);
+    });
+
+    testWidgets('back returns to the previous slide', (tester) async {
+      await pumpApp(tester, FakeApi(), onboardingSeen: false);
+      await tapAndSettle(tester, getStarted);
+      await tapAndSettle(tester, getStarted);
+      expect(slide(2), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(slide(1), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(slide(0), findsOneWidget);
+      expect(find.byType(OnboardingScreen), findsOneWidget);
+    });
+
+    testWidgets('slides can also be swiped', (tester) async {
+      await pumpApp(tester, FakeApi(), onboardingSeen: false);
+      await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(slide(1), findsOneWidget);
     });
   });
 
@@ -179,11 +271,40 @@ void main() {
     testWidgets('form validation runs before any request', (tester) async {
       final api = FakeApi();
       await pumpApp(tester, api);
+      await usePassword(tester);
       await type(tester, byKey('identifierField'), '123');
       await tapAndSettle(tester, byKey('loginSubmit'));
       expect(find.text('Enter a valid mobile number or email.'), findsOneWidget);
       expect(find.text('Enter your password.'), findsOneWidget);
       expect(api.requests, isEmpty);
+    });
+
+    testWidgets('Send OTP waits for a number and the terms; the number is validated', (
+      tester,
+    ) async {
+      final api = FakeApi();
+      await pumpApp(tester, api);
+      expect(find.text('Login/Signup'), findsOneWidget);
+      FilledButton send() => tester.widget<FilledButton>(
+        find.descendant(of: byKey('loginSubmit'), matching: find.byType(FilledButton)),
+      );
+      expect(send().onPressed, isNull, reason: 'nothing typed yet');
+
+      await type(tester, input('phoneField'), '12345');
+      expect(send().onPressed, isNull, reason: 'terms not accepted');
+      await tapAndSettle(tester, find.byType(Checkbox));
+      expect(send().onPressed, isNotNull);
+
+      await tapAndSettle(tester, byKey('loginSubmit'));
+      expect(find.byType(OtpScreen), findsNothing);
+      expect(api.requests, isEmpty, reason: 'an invalid number is never sent');
+
+      // The password form is one tap away, and back.
+      await usePassword(tester);
+      expect(byKey('passwordField'), findsOneWidget);
+      expect(find.text('Forgot password?'), findsOneWidget);
+      await tapAndSettle(tester, byKey('loginMethodToggle'));
+      expect(byKey('phoneField'), findsOneWidget);
     });
 
     testWidgets('sign in with an SMS code', (tester) async {
@@ -193,11 +314,20 @@ void main() {
         ..reply('POST', '/auth/login/otp', 200, ok(authResultJson()));
       await pumpApp(tester, api);
 
-      await tapAndSettle(tester, find.text('SMS code'));
-      await type(tester, input('phoneField'), '9876543210');
-      await tapAndSettle(tester, byKey('loginSubmit'));
+      await sendLoginCode(tester);
       expect(find.byType(OtpScreen), findsOneWidget);
-      expect(find.textContaining('+91 98•••••210'), findsOneWidget);
+      expect(find.text('OTP Verification'), findsOneWidget);
+      expect(find.text('+91 98•••••210'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'^00:(29|30)$')),
+        findsOneWidget,
+        reason: 'time until a resend is allowed',
+      );
+      FilledButton verify() => tester.widget<FilledButton>(
+        find.descendant(of: byKey('otpSubmit'), matching: find.byType(FilledButton)),
+      );
+      await type(tester, byKey('otpField'), '12345');
+      expect(verify().onPressed, isNull, reason: 'enabled only with every digit');
 
       await type(tester, byKey('otpField'), '123456'); // submits automatically
       await tester.pumpAndSettle();
@@ -220,9 +350,7 @@ void main() {
           apiError('INVALID_OTP', 'The code is incorrect or has expired.'),
         );
       await pumpApp(tester, api);
-      await tapAndSettle(tester, find.text('SMS code'));
-      await type(tester, input('phoneField'), '9876543210');
-      await tapAndSettle(tester, byKey('loginSubmit'));
+      await sendLoginCode(tester);
       await type(tester, byKey('otpField'), '111111');
       await tester.pumpAndSettle();
 

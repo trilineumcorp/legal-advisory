@@ -16,9 +16,10 @@ import 'widgets/auth_fields.dart';
 import 'widgets/auth_scaffold.dart';
 import 'widgets/submit_mixin.dart';
 
-enum _Method { password, code }
+enum _Method { code, password }
 
-/// Sign in with a password (phone or email) or a one-time SMS code.
+/// Sign in with a one-time SMS code (the default, as in the design) or with
+/// a password (phone or email).
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -31,7 +32,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SubmitMixin {
   final _identifier = TextEditingController();
   final _password = TextEditingController();
   final _phone = TextEditingController();
-  _Method _method = _Method.password;
+  _Method _method = _Method.code;
+  bool _acceptedTerms = false;
+
+  /// "Send OTP" stays disabled until a number is typed and the terms are
+  /// accepted; the number itself is validated on send.
+  bool get _canSendCode => _acceptedTerms && _phone.text.trim().isNotEmpty;
 
   @override
   void dispose() {
@@ -65,7 +71,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SubmitMixin {
   }
 
   Future<void> _sendCode() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_canSendCode || !_formKey.currentState!.validate()) return;
     ref.read(authControllerProvider.notifier).clearReason();
     final ok = await submit(
       () => ref
@@ -82,14 +88,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SubmitMixin {
       _ => null,
     };
     final failure = this.failure;
+    final password = _method == _Method.password;
     return AutofillGroup(
       child: AuthScaffold(
-        title: 'Welcome back',
-        subtitle: 'Sign in to continue to ${AppConstants.appName}.',
-        footer: AuthFooterLink(
-          question: 'New to ${AppConstants.appName}?',
-          action: 'Create an account',
-          onPressed: submitting ? null : () => context.push(AppRoutes.register),
+        title: 'Login/Signup',
+        subtitle: 'Please login to your account',
+        showBrand: false,
+        centered: true,
+        footer: Column(
+          children: [
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton(
+                  key: const Key('loginMethodToggle'),
+                  onPressed: submitting
+                      ? null
+                      : () => setState(() {
+                          _method = password ? _Method.code : _Method.password;
+                          this.failure = null;
+                        }),
+                  child: Text(password ? 'Use a one-time code instead' : 'Sign in with password'),
+                ),
+                // With a password the link sits under the password field.
+                if (!password) _forgotPassword(),
+              ],
+            ),
+            AuthFooterLink(
+              question: 'New to ${AppConstants.appName}?',
+              action: 'Create an account',
+              onPressed: submitting ? null : () => context.push(AppRoutes.register),
+            ),
+          ],
         ),
         child: Form(
           key: _formKey,
@@ -100,43 +131,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SubmitMixin {
                 banner,
                 const SizedBox(height: Gaps.lg),
               ],
-              SegmentedButton<_Method>(
-                segments: const [
-                  ButtonSegment(
-                    value: _Method.password,
-                    label: Text('Password'),
-                    icon: Icon(Icons.password_rounded),
-                  ),
-                  ButtonSegment(
-                    value: _Method.code,
-                    label: Text('SMS code'),
-                    icon: Icon(Icons.sms_outlined),
-                  ),
-                ],
-                selected: {_method},
-                showSelectedIcon: false,
-                onSelectionChanged: submitting
-                    ? null
-                    : (s) => setState(() {
-                        _method = s.first;
-                        this.failure = null;
-                      }),
-              ),
-              const SizedBox(height: Gaps.lg),
-              if (_method == _Method.password) ..._passwordFields() else ..._codeFields(),
+              if (password) ..._passwordFields() else ..._codeFields(),
               if (failure != null) ...[
                 const SizedBox(height: Gaps.md),
-                MessageBanner.error(
-                  failure,
-                  onRetry: _method == _Method.password ? _signInWithPassword : _sendCode,
-                ),
+                MessageBanner.error(failure, onRetry: password ? _signInWithPassword : _sendCode),
               ],
-              const SizedBox(height: Gaps.lg),
+              const SizedBox(height: Gaps.xl + Gaps.xs),
               LoadingButton(
                 key: const Key('loginSubmit'),
-                label: _method == _Method.password ? 'Sign in' : 'Send code',
+                label: password ? 'Sign in' : 'Send OTP',
                 loading: submitting,
-                onPressed: _method == _Method.password ? _signInWithPassword : _sendCode,
+                onPressed: password
+                    ? _signInWithPassword
+                    : _canSendCode
+                    ? _sendCode
+                    : null,
               ),
             ],
           ),
@@ -146,6 +155,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SubmitMixin {
   }
 
   List<Widget> _passwordFields() => [
+    const FieldLabel('Enter your Mobile Number or Email'),
     TextFormField(
       key: const Key('identifierField'),
       controller: _identifier,
@@ -155,30 +165,51 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SubmitMixin {
       autocorrect: false,
       autofillHints: const [AutofillHints.username, AutofillHints.telephoneNumber],
       decoration: const InputDecoration(
-        labelText: 'Mobile number or email',
-        prefixIcon: Icon(Icons.person_outline_rounded),
+        hintText: 'Mobile number or email',
+        prefixIcon: Padding(
+          padding: EdgeInsetsDirectional.only(start: 8),
+          child: Icon(Icons.person_outline_rounded),
+        ),
       ),
       validator: AuthValidators.identifier,
     ),
-    const SizedBox(height: Gaps.md),
+    const SizedBox(height: Gaps.md + 4),
+    const FieldLabel('Enter your Password'),
     PasswordField(
       key: const Key('passwordField'),
       controller: _password,
       enabled: !submitting,
+      label: null,
+      hintText: 'Password',
       validator: AuthValidators.loginPassword,
       onSubmitted: (_) => _signInWithPassword(),
     ),
-    Align(
-      alignment: AlignmentDirectional.centerEnd,
-      child: TextButton(
-        onPressed: submitting ? null : () => context.push(AppRoutes.forgotPassword),
-        child: const Text('Forgot password?'),
-      ),
-    ),
+    Align(alignment: AlignmentDirectional.centerEnd, child: _forgotPassword()),
   ];
 
+  Widget _forgotPassword() => TextButton(
+    onPressed: submitting ? null : () => context.push(AppRoutes.forgotPassword),
+    child: const Text('Forgot password?'),
+  );
+
   List<Widget> _codeFields() => [
-    PhoneField(controller: _phone, enabled: !submitting, onSubmitted: (_) => _sendCode()),
+    const FieldLabel('Enter your Mobile Number'),
+    PhoneField(
+      controller: _phone,
+      enabled: !submitting,
+      labelText: null,
+      hintText: 'Enter Mobile Number',
+      helperText: null,
+      onChanged: (_) => setState(() {}),
+      onSubmitted: (_) => _sendCode(),
+    ),
+    const SizedBox(height: Gaps.md + 4),
+    TermsCheckbox(
+      value: _acceptedTerms,
+      enabled: !submitting,
+      lead: 'By registering you agree to our ',
+      onChanged: (v) => setState(() => _acceptedTerms = v),
+    ),
   ];
 
   Widget? _reasonBanner(SessionEndReason? reason) {

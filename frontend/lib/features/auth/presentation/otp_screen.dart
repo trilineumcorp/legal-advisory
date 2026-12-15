@@ -37,13 +37,21 @@ class _OtpScreenState extends ConsumerState<OtpScreen> with SubmitMixin {
   @override
   void initState() {
     super.initState();
+    // "Verify OTP" turns on once every digit is in.
+    _code.addListener(_codeChanged);
     _startTicker();
+  }
+
+  void _codeChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _ticker?.cancel();
-    _code.dispose();
+    _code
+      ..removeListener(_codeChanged)
+      ..dispose();
     super.dispose();
   }
 
@@ -136,11 +144,14 @@ class _OtpScreenState extends ConsumerState<OtpScreen> with SubmitMixin {
       _ => false,
     };
 
+    final text = Theme.of(context).textTheme;
+    final coolingDown = _resendIn > Duration.zero;
+    final complete = AuthValidators.isCompleteCode(_code.text);
+
     return AuthScaffold(
-      title: 'Verify your number',
-      subtitle:
-          'Enter the ${AppConstants.otpLength}-digit code sent to '
-          '${AuthValidators.maskPhone(flow.phone)}.',
+      title: 'OTP Verification',
+      subtitle: 'Please enter ${AppConstants.otpLength}-digit code sent to you at',
+      subtitleDetail: AuthValidators.maskPhone(flow.phone),
       showBrand: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -151,15 +162,46 @@ class _OtpScreenState extends ConsumerState<OtpScreen> with SubmitMixin {
             hasError: failure != null,
             onCompleted: (_) => _verify(),
           ),
-          const SizedBox(height: Gaps.md),
-          if (_notice != null && failure == null)
+          const SizedBox(height: Gaps.sm),
+          // "Resend OTP" on the left, the time until it is allowed on the right.
+          Row(
+            children: [
+              TextButton(
+                key: const Key('otpResend'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: Gaps.xs),
+                  disabledForegroundColor: scheme.onSurfaceVariant,
+                  textStyle: text.titleMedium?.copyWith(fontSize: 17),
+                ),
+                onPressed: (coolingDown || _resending || submitting) ? null : _resend,
+                child: Text(_resending ? 'Sending…' : 'Resend OTP'),
+              ),
+              const Spacer(),
+              if (coolingDown)
+                Semantics(
+                  label: 'You can resend the code in ${_resendIn.inSeconds} seconds',
+                  excludeSemantics: true,
+                  child: Text(
+                    _clock(_resendIn),
+                    style: text.titleMedium?.copyWith(
+                      fontSize: 17,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (_notice != null && failure == null) ...[
+            const SizedBox(height: Gaps.sm),
             MessageBanner(
               title: 'Code sent',
               message: _notice!,
               tone: BannerTone.success,
               onDismiss: () => setState(() => _notice = null),
             ),
-          if (failure != null)
+          ],
+          if (failure != null) ...[
+            const SizedBox(height: Gaps.sm),
             MessageBanner.error(
               failure,
               onRetry: _verify,
@@ -173,31 +215,16 @@ class _OtpScreenState extends ConsumerState<OtpScreen> with SubmitMixin {
                     )
                   : null,
             ),
-          const SizedBox(height: Gaps.lg),
+          ],
+          const SizedBox(height: Gaps.xxl + Gaps.sm),
           LoadingButton(
             key: const Key('otpSubmit'),
-            label: 'Verify',
+            label: 'Verify OTP',
             loading: submitting,
-            onPressed: _verify,
+            // Enabled once all digits are in, as in the design.
+            onPressed: complete ? _verify : null,
           ),
-          const SizedBox(height: Gaps.md),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text('Didn\'t get it?', style: TextStyle(color: scheme.onSurfaceVariant)),
-              TextButton(
-                key: const Key('otpResend'),
-                onPressed: (_resendIn > Duration.zero || _resending || submitting) ? null : _resend,
-                child: Text(
-                  _resendIn > Duration.zero
-                      ? 'Resend in ${_resendIn.inSeconds}s'
-                      : _resending
-                      ? 'Sending…'
-                      : 'Resend code',
-                ),
-              ),
-            ],
-          ),
+          const SizedBox(height: Gaps.sm),
           TextButton(
             onPressed: submitting ? null : () => context.pop(),
             child: const Text('Use a different number'),
@@ -205,5 +232,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> with SubmitMixin {
         ],
       ),
     );
+  }
+
+  /// `mm:ss`, as in the design.
+  static String _clock(Duration d) {
+    final s = d.inSeconds;
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(s ~/ 60)}:${two(s % 60)}';
   }
 }

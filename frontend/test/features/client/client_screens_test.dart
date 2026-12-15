@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:legal_advisory/core/config/app_config.dart';
 import 'package:legal_advisory/features/bookings/presentation/booking_details_screen.dart';
+import 'package:legal_advisory/features/bookings/presentation/bookings_screen.dart';
 import 'package:legal_advisory/features/home/presentation/client_home_screen.dart';
 import 'package:legal_advisory/features/lawyers/presentation/filters_sheet.dart';
 import 'package:legal_advisory/features/lawyers/presentation/search_screen.dart';
@@ -12,6 +13,20 @@ import '../../helpers/fake_api.dart';
 import '../../helpers/widget_helpers.dart';
 
 const _category = {'id': 'c1', 'slug': 'family-law', 'name': 'Family Law', 'description': null};
+
+/// Scrolls the home list back up until [target] is built and visible.
+Future<void> scrollBackTo(WidgetTester tester, Finder target) => tester.scrollUntilVisible(
+  target,
+  -250,
+  scrollable: find
+      .descendant(
+        of: find.byType(ClientHomeScreen),
+        matching: find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        ),
+      )
+      .first,
+);
 
 void main() {
   group('home', () {
@@ -30,11 +45,13 @@ void main() {
       expect(find.byType(ClientHomeScreen), findsOneWidget);
       expect(find.textContaining('Asha'), findsWidgets);
       expect(byKey('homeSearch'), findsOneWidget);
-      for (final action in ['Find a lawyer', 'My bookings', 'Categories', 'Support']) {
+      expect(find.text('You are just in\nthe right place!'), findsOneWidget);
+      expect(find.text('Choose your location'), findsOneWidget);
+      for (final action in ['Book Now', 'Schedule', 'My Bookings', 'Support']) {
         expect(find.text(action), findsOneWidget, reason: action);
       }
-      expect(byKey('category-family-law'), findsOneWidget);
       expect(byKey('upcomingBooking'), findsOneWidget);
+      await scrollTo(tester, byKey('category-family-law'), within: find.byType(ClientHomeScreen));
       await scrollTo(
         tester,
         find.byKey(const ValueKey('lawyer-tile-lw-1')),
@@ -59,7 +76,7 @@ void main() {
       await pumpClient(tester, api);
 
       expect(byKey('upcomingBooking'), findsNothing);
-      expect(find.text('No categories yet'), findsOneWidget);
+      await scrollTo(tester, find.text('No categories yet'), within: find.byType(ClientHomeScreen));
       await scrollTo(
         tester,
         find.text('Service unavailable'),
@@ -76,10 +93,91 @@ void main() {
       final api = FakeApi();
       stubClientHome(api, categories: [_category]);
       await pumpClient(tester, api);
+      await scrollTo(tester, byKey('category-family-law'), within: find.byType(ClientHomeScreen));
       await tapAndSettle(tester, byKey('category-family-law'));
       expect(find.byType(SearchScreen), findsOneWidget);
       expect(api.requests.last.query['category'], 'family-law');
       expect(find.widgetWithText(InputChip, 'Family Law'), findsOneWidget);
+    });
+
+    testWidgets('the chosen location filters recommendations and searches from home', (
+      tester,
+    ) async {
+      final api = FakeApi();
+      stubClientHome(api, lawyers: [lawyerJson()]);
+      await pumpClient(tester, api);
+
+      await tapAndSettle(tester, byKey('homeLocation'));
+      await tester.enterText(byKey('cityField'), 'pu'); // narrows the list
+      await tester.pumpAndSettle();
+      expect(byKey('city-Mumbai'), findsNothing);
+      await tapAndSettle(tester, byKey('city-Pune'));
+      expect(
+        find.descendant(of: byKey('homeLocation'), matching: find.text('Pune')),
+        findsOneWidget,
+      );
+      await scrollTo(
+        tester,
+        find.text('Recommended in Pune'),
+        within: find.byType(ClientHomeScreen),
+      );
+      await tester.pumpAndSettle();
+      expect(api.sent('/lawyers', method: 'GET').last.query, {
+        'sort': 'recommended',
+        'limit': '10',
+        'city': 'Pune',
+      });
+
+      await scrollBackTo(tester, find.text('Book Now'));
+      await tapAndSettle(tester, find.text('Book Now'));
+      expect(find.byType(SearchScreen), findsOneWidget);
+      expect(api.requests.last.query['city'], 'Pune');
+      expect(find.widgetWithText(InputChip, 'Pune'), findsOneWidget);
+    });
+
+    testWidgets('a typed city can be used, and Anywhere clears it', (tester) async {
+      final api = FakeApi();
+      stubClientHome(api);
+      await pumpClient(tester, api);
+
+      await tapAndSettle(tester, byKey('homeLocation'));
+      await tester.enterText(byKey('cityField'), 'Nagpur');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await scrollTo(
+        tester,
+        find.text('Recommended in Nagpur'),
+        within: find.byType(ClientHomeScreen),
+      );
+      await tester.pumpAndSettle();
+      expect(api.sent('/lawyers', method: 'GET').last.query['city'], 'Nagpur');
+
+      await scrollBackTo(tester, byKey('homeLocation'));
+      await tapAndSettle(tester, byKey('homeLocation'));
+      await tapAndSettle(tester, byKey('cityAnywhere'));
+      expect(find.text('Choose your location'), findsOneWidget);
+      await scrollTo(
+        tester,
+        find.text('Recommended lawyers'),
+        within: find.byType(ClientHomeScreen),
+      );
+      await tester.pumpAndSettle();
+      expect(api.sent('/lawyers', method: 'GET').last.query.containsKey('city'), isFalse);
+    });
+
+    testWidgets('Schedule opens the next booking; My Bookings opens the list', (tester) async {
+      final api = FakeApi();
+      stubClientHome(api, bookings: [bookingJson()]);
+      api.reply('GET', '/bookings/bk-1', 200, ok(bookingJson()));
+      await pumpClient(tester, api);
+
+      await tapAndSettle(tester, find.text('Schedule'));
+      expect(find.byType(BookingDetailsScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await tapAndSettle(tester, find.text('My Bookings'));
+      expect(find.byType(BookingsScreen), findsOneWidget);
     });
   });
 

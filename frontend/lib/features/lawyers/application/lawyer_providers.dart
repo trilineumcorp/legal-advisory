@@ -21,11 +21,15 @@ final lawyerSearchProvider = AsyncNotifierProvider.autoDispose
       LawyerSearchNotifier.new,
     );
 
-/// The server's recommended lawyers (featured, then rating) for the home screen.
-final recommendedLawyersProvider = FutureProvider.autoDispose<List<PublicLawyer>>((ref) async {
+/// The server's recommended lawyers (featured, then rating) for the home
+/// screen, in a city when one is given.
+final recommendedLawyersProvider = FutureProvider.autoDispose.family<List<PublicLawyer>, String?>((
+  ref,
+  city,
+) async {
   final page = await ref
       .watch(lawyersRepositoryProvider)
-      .search(const LawyerFilters(sort: LawyerSort.recommended), limit: 10);
+      .search(LawyerFilters(sort: LawyerSort.recommended, city: city), limit: 10);
   return page.items;
 });
 

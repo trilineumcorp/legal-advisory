@@ -18,12 +18,20 @@ void main() {
       expect(go(const AuthState.unknown(), AppRoutes.splash), isNull);
     });
 
-    test('first launch shows the introduction once', () {
+    test('signed-out users see the introduction until they finish it', () {
       const state = AuthState.unauthenticated();
       expect(go(state, AppRoutes.login, onboardingSeen: false), AppRoutes.onboarding);
       expect(go(state, AppRoutes.splash, onboardingSeen: false), AppRoutes.onboarding);
       expect(go(state, AppRoutes.onboarding, onboardingSeen: false), isNull);
       expect(go(state, AppRoutes.onboarding), AppRoutes.login);
+    });
+
+    test('signed-in users never see the introduction', () {
+      final client = signedIn([UserRole.client]);
+      expect(go(client, AppRoutes.splash, onboardingSeen: false), AppRoutes.clientHome);
+      expect(go(client, AppRoutes.onboarding, onboardingSeen: false), AppRoutes.clientHome);
+      final lawyer = signedIn([UserRole.lawyer]);
+      expect(go(lawyer, AppRoutes.splash, onboardingSeen: false), AppRoutes.lawyerHome);
     });
 
     test('signed-out users are confined to /auth', () {

@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -169,7 +168,7 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> w
                 onSubmitted: (_) => _create(flow),
               ),
               const SizedBox(height: Gaps.md),
-              _TermsCheckbox(
+              TermsCheckbox(
                 value: _acceptedTerms,
                 showError: _termsError,
                 enabled: !submitting,
@@ -211,89 +210,6 @@ class _RegisterDetailsScreenState extends ConsumerState<RegisterDetailsScreen> w
           ),
         ),
       ),
-    );
-  }
-}
-
-class _TermsCheckbox extends StatelessWidget {
-  const _TermsCheckbox({
-    required this.value,
-    required this.showError,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final bool value;
-  final bool showError;
-  final bool enabled;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final link = TextStyle(color: scheme.primary, fontWeight: FontWeight.w600);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        InkWell(
-          key: const Key('termsCheckbox'),
-          borderRadius: BorderRadius.circular(AppTheme.radius),
-          onTap: enabled ? () => onChanged(!value) : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: Gaps.xs),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Checkbox(
-                  value: value,
-                  isError: showError,
-                  onChanged: enabled ? (v) => onChanged(v ?? false) : null,
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text.rich(
-                      TextSpan(
-                        style: text.bodyMedium,
-                        children: [
-                          const TextSpan(text: 'I agree to the '),
-                          TextSpan(
-                            text: 'Terms of Service',
-                            style: link,
-                            recognizer: TapGestureRecognizer()..onTap = () => _comingSoon(context),
-                          ),
-                          const TextSpan(text: ' and '),
-                          TextSpan(
-                            text: 'Privacy Policy',
-                            style: link,
-                            recognizer: TapGestureRecognizer()..onTap = () => _comingSoon(context),
-                          ),
-                          const TextSpan(text: '.'),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (showError)
-          Padding(
-            padding: const EdgeInsets.only(left: Gaps.md),
-            child: Text(
-              'Please accept the terms to continue.',
-              style: text.bodySmall?.copyWith(color: scheme.error),
-            ),
-          ),
-      ],
-    );
-  }
-
-  void _comingSoon(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('The full documents will be linked here before launch.')),
     );
   }
 }

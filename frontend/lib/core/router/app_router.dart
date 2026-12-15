@@ -57,7 +57,7 @@ import 'redirect.dart';
 ///
 /// Route trees per experience:
 /// * `/splash` — session restore at launch
-/// * `/welcome` — first-launch introduction
+/// * `/welcome` — introduction, shown at every launch while signed out
 /// * `/auth/*` — sign-in, registration and password reset (signed out)
 /// * `/client/*` — client experience (feature routes added per phase)
 /// * `/lawyer/*` — lawyer experience (onboarding, verification, dashboard)

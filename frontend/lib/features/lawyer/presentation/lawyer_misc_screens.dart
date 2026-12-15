@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/auth/auth_state.dart';
-import '../../../core/theme/app_theme.dart' show Gaps;
+import '../../../core/theme/app_theme.dart' show AppColors, Gaps;
 import '../../../core/widgets/paged_list.dart';
 import '../../../core/widgets/responsive.dart';
 import '../../../core/widgets/states.dart';
@@ -29,7 +29,6 @@ class LawyerAccountScreen extends ConsumerWidget {
     final user = auth.user;
     final onboarding = ref.watch(onboardingProvider).value;
     final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
 
     Widget tile(IconData icon, String title, String route, {String? subtitle, Key? key}) =>
         ListTile(
@@ -62,7 +61,7 @@ class LawyerAccountScreen extends ConsumerWidget {
                           if (onboarding != null)
                             Text(
                               onboarding.verificationStatus.label,
-                              style: text.labelLarge?.copyWith(color: scheme.primary),
+                              style: text.labelLarge?.copyWith(color: AppColors.linkBlue),
                             ),
                         ],
                       ),

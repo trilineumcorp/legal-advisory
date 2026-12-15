@@ -32,7 +32,7 @@ lib/
       application/         AuthController (session), AuthFlowController (OTP flows), TokenRefresher
       presentation/        splash, login, register, OTP, details, forgot/reset password,
                            access restricted
-    onboarding/            first-launch introduction
+    onboarding/            introduction, shown at every launch while signed out
     client/                client routes, Search filters state, the tab shell (bar / rail)
     home/                  client home and lawyer dashboard
     lawyer/                lawyer routes; LawyerRepository (/lawyer/*); onboarding, verification,

@@ -347,7 +347,7 @@ class LawyerCard extends StatelessWidget {
                         ),
                         Text(
                           Fmt.money(price.total, price.currency),
-                          style: text.titleMedium?.copyWith(color: scheme.primary),
+                          style: text.titleMedium?.copyWith(color: AppColors.linkBlue),
                         ),
                       ],
                     ),
@@ -443,7 +443,7 @@ class LawyerTile extends StatelessWidget {
                     if (price != null)
                       Text(
                         Fmt.money(price.total, price.currency),
-                        style: text.titleSmall?.copyWith(color: scheme.primary),
+                        style: text.titleSmall?.copyWith(color: AppColors.linkBlue),
                       ),
                   ],
                 ),

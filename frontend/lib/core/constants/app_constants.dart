@@ -34,11 +34,6 @@ abstract final class StorageKeys {
   static const deviceId = 'auth.device_id';
 }
 
-/// Keys used in shared preferences (non-sensitive values only).
-abstract final class PreferenceKeys {
-  static const onboardingSeen = 'onboarding.seen.v1';
-}
-
 /// Route paths. Kept in one place so redirects and links stay consistent.
 abstract final class AppRoutes {
   static const splash = '/splash';

@@ -160,7 +160,14 @@ func (s *Service) sendCode(ctx context.Context, phone string, purpose Purpose, s
 		return err
 	}
 	if !send {
-		return nil
+		// In local development, OTP_DEV_LOG is an intentional delivery
+		// substitute. Issue a code even for an unregistered phone so the
+		// emulator can exercise the OTP flow before account creation. This
+		// branch is unreachable in deployed environments because config rejects
+		// OTP_DEV_LOG outside development/test.
+		if _, devLog := s.sender.(DevLogSender); !devLog {
+			return nil
+		}
 	}
 	code, err := s.otp.Issue(ctx, phone, purpose)
 	if err != nil {
